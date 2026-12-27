@@ -1,5 +1,6 @@
 "use strict";
 /*
+ * Tira também a "marca d'água" do OceanofPDF (um link no fim de cada capítulo).
  * Tira os parágrafos vazios que alguns EPUBs (ex.: de fics do AO3) colocam
  * entre TODOS os parágrafos de texto. Somados à margem normal de cada
  * parágrafo, eles dobram o espaço entre as linhas. Só mexe quando esse padrão
@@ -13,6 +14,9 @@
   const RUN_RE = new RegExp("(?:(?:" + BLANK + ")\\s*)+", "gi");
   const BLANK_ONE_RE = new RegExp(BLANK, "gi");
   const TEXT_P_RE = /<p\b[^>]*>/gi;
+  // Bloco que o OceanofPDF acrescenta no fim de cada arquivo do livro:
+  // <div ...><p><a href="https://oceanofpdf.com"><i>OceanofPDF.com</i></a></p></div>
+  const WATERMARK_RE = /<div\b[^>]*>\s*<p>\s*<a\b[^>]*href="https?:\/\/(?:www\.)?oceanofpdf\.com\/?"[^>]*>\s*(?:<i>)?\s*OceanofPDF\.com\s*(?:<\/i>)?\s*<\/a>\s*<\/p>\s*<\/div>\s*/gi;
 
   function stats(html) {
     const total = (html.match(TEXT_P_RE) || []).length;
@@ -54,11 +58,18 @@
         total += s.total; between += s.between;
       }
       // padrão claro: pelo menos 1 vazio a cada 4 parágrafos, e não é coisa isolada
-      if (between < 10 || total === 0 || between / total < 0.25) return null;
+      const doBlanks = between >= 10 && total > 0 && between / total >= 0.25;
       let removed = 0;
       for (const n of names) {
-        const r = tidyHtml(texts[n]);
-        if (r.removed) { zip.file(n, r.html); removed += r.removed; }
+        let html = texts[n];
+        let changed = false;
+        const w = html.replace(WATERMARK_RE, "");
+        if (w !== html) { html = w; changed = true; removed += 1; }
+        if (doBlanks) {
+          const r = tidyHtml(html);
+          if (r.removed) { html = r.html; changed = true; removed += r.removed; }
+        }
+        if (changed) zip.file(n, html);
       }
       if (!removed) return null;
       if (zip.file("mimetype")) zip.file("mimetype", "application/epub+zip", { compression: "STORE" });
