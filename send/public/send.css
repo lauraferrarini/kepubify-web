@@ -248,3 +248,13 @@
   padding: 0.25em 0.4em;
   max-width: 9rem;
 }
+
+/* Editar: nome do arquivo e descrição */
+.field-row { display: flex; gap: 0.5rem; align-items: center; }
+.field-row input { flex: 1; min-width: 0; }
+.field-wide { grid-column: 1 / -1; }
+.desc-input { width: 100%; min-height: 7rem; resize: vertical; font: inherit; padding: 0.5rem; box-sizing: border-box; }
+.field-head { display: flex; justify-content: space-between; align-items: center; gap: 0.5rem; flex-wrap: wrap; }
+.synopsis-status { font-size: 0.8rem; color: var(--ink-soft); min-height: 1.1em; }
+.synopsis-status .undo { background: none; border: 0; padding: 0; margin-left: 0.4em; text-decoration: underline; cursor: pointer; color: inherit; font: inherit; }
+.rename-toggle { align-self: center; }

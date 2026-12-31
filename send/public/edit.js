@@ -237,7 +237,9 @@ async function loadMetadata(item) {
       coverUrl = URL.createObjectURL(coverBlob);
     }
 
+    const descEl = opfDoc.getElementsByTagNameNS(DC_NS, "description")[0];
     item.parsed = {
+      description: BookMeta.descToText(descEl ? descEl.textContent : ""),
       zip, opfPath, opfDir, opfDoc, titleEl, creatorEls, coverPath, coverUrl, coverBlob,
       enhanceCover: false,
       title: titleEl ? titleEl.textContent : "",
@@ -335,7 +337,22 @@ function renderMetaList() {
               <span>${t("edit.fieldAuthor")}</span>
               <input type="text" class="author-input" value="${escapeHtml(p.editedAuthor ?? p.author)}">
             </label>
+            <div class="field">
+              <span>${t("edit.fieldFileName")}</span>
+              <div class="field-row">
+                <input type="text" class="filename-input" value="${escapeHtml(p.editedFileName ?? defaultBaseName(item))}">
+                <button type="button" class="btn btn-ghost btn-small name-btn">${t("edit.nameAuthorTitle")}</button>
+              </div>
+            </div>
           </div>
+        </div>
+        <div class="field field-wide desc-field">
+          <div class="field-head">
+            <span>${t("edit.fieldDescription")}</span>
+            <button type="button" class="btn btn-ghost btn-small synopsis-btn">${t("edit.searchSynopsis")}</button>
+          </div>
+          <textarea class="desc-input" rows="5" aria-label="${escapeHtml(t("edit.fieldDescription"))}" placeholder="${escapeHtml(t("edit.descHint"))}">${escapeHtml(p.editedDesc ?? p.description)}</textarea>
+          <span class="synopsis-status" aria-live="polite"></span>
         </div>
       `;
 
@@ -389,6 +406,50 @@ function renderMetaList() {
         refreshCoverPreview();
       });
 
+      const fileNameInput = li.querySelector(".filename-input");
+      fileNameInput.addEventListener("input", (e) => (p.editedFileName = e.target.value));
+      li.querySelector(".name-btn").addEventListener("click", () => {
+        const name = BookMeta.authorTitleName(p.editedAuthor ?? p.author, p.editedTitle ?? p.title);
+        if (!name) return;
+        p.editedFileName = name;
+        fileNameInput.value = name;
+      });
+
+      const descInput = li.querySelector(".desc-input");
+      const synStatus = li.querySelector(".synopsis-status");
+      const synBtn = li.querySelector(".synopsis-btn");
+      const showStatus = (msg, undoTo) => {
+        p.synopsisMsg = msg;
+        synStatus.textContent = msg || "";
+        if (undoTo !== undefined) {
+          const u = document.createElement("button");
+          u.type = "button"; u.className = "undo"; u.textContent = t("edit.undo");
+          u.addEventListener("click", () => { descInput.value = undoTo; p.editedDesc = undoTo; showStatus(""); });
+          synStatus.appendChild(u);
+        }
+      };
+      if (p.synopsisMsg) synStatus.textContent = p.synopsisMsg;
+      descInput.addEventListener("input", (e) => (p.editedDesc = e.target.value));
+      synBtn.addEventListener("click", async () => {
+        const title = (p.editedTitle ?? p.title).trim();
+        if (!title) { showStatus(t("edit.synopsisNeedTitle")); return; }
+        synBtn.disabled = true;
+        showStatus(t("edit.searching"));
+        try {
+          const found = await BookMeta.searchSynopsis(title, p.editedAuthor ?? p.author);
+          if (!found) showStatus(t("edit.synopsisNone"));
+          else {
+            const previous = descInput.value;
+            descInput.value = found.text;
+            p.editedDesc = found.text;
+            showStatus(t("edit.synopsisFound", { source: found.source }), previous);
+          }
+        } catch (err) {
+          showStatus(t("edit.synopsisNetwork"));
+        }
+        synBtn.disabled = false;
+      });
+
       li.querySelector(".title-input").addEventListener("input", (e) => (p.editedTitle = e.target.value));
       li.querySelector(".author-input").addEventListener("input", (e) => (p.editedAuthor = e.target.value));
     }
@@ -397,6 +458,10 @@ function renderMetaList() {
   }
 
   updateEditButtons();
+}
+
+function defaultBaseName(item) {
+  return item.file.name.replace(/\.kepub\.epub$/i, "").replace(/\.epub$/i, "");
 }
 
 function updateEditButtons() {
@@ -423,6 +488,7 @@ async function applyEditsAndBuild(item) {
   } else {
     p.creatorEls = [];
   }
+  if (p.editedDesc !== undefined) BookMeta.setDescription(p.opfDoc, p.editedDesc);
   p.zip.file(p.opfPath, new XMLSerializer().serializeToString(p.opfDoc));
 
   // Rewrite the cover when it was replaced, enhanced, or both. With
@@ -476,8 +542,11 @@ async function applyEditsAndBuild(item) {
     p.zip.file(p.opfPath, new XMLSerializer().serializeToString(p.opfDoc));
   }
 
-  const editedBytes = await p.zip.generateAsync({ type: "uint8array" });
-  const baseOutName = item.file.name.replace(/\.epub$/i, "");
+  let editedBytes = await p.zip.generateAsync({ type: "uint8array" });
+  // mesmos ajustes da aba Converter: espaçamento, marca d'água e pairings/tags na descrição
+  editedBytes = await tidyAndEnrich(editedBytes);
+  const typedName = BookMeta.safeFileName(p.editedFileName || "");
+  const baseOutName = typedName || defaultBaseName(item);
 
   if (item.convertToKobo) {
     if (!wasmReady) throw new Error("converter not loaded yet");

@@ -326,6 +326,7 @@ async function prepareOne(item) {
       }
       item.outBlob = new Blob([bytes], { type: "application/epub+zip" });
       item.outName = baseName(item.file.name) + (item.pdfTarget === "kepub" ? ".kepub.epub" : ".epub");
+      applyAuthorTitleName(item, { title: res.title, author: res.author === "Unknown" ? "" : res.author });
     } else if (item.isEpub && item.convertToKobo) {
       if (!wasmReady) throw new Error("converter not loaded yet");
       let buf = new Uint8Array(await item.file.arrayBuffer());
@@ -336,11 +337,13 @@ async function prepareOne(item) {
       bytes.set(result.data);
       item.outBlob = new Blob([bytes], { type: "application/epub+zip" });
       item.outName = baseName(item.file.name) + ".kepub.epub";
+      applyAuthorTitleName(item, await window.BookMeta.readTitleAuthor(buf, window.JSZip));
     } else if (item.isEpub) {
       const orig = new Uint8Array(await item.file.arrayBuffer());
       const enriched = await tidyAndEnrich(orig);
       item.outBlob = enriched !== orig ? new Blob([enriched], { type: "application/epub+zip" }) : item.file;
       item.outName = item.file.name;
+      applyAuthorTitleName(item, await window.BookMeta.readTitleAuthor(enriched, window.JSZip));
     } else {
       item.outBlob = item.file;
       item.outName = item.file.name;
@@ -351,6 +354,16 @@ async function prepareOne(item) {
     item.error = err.message || String(err);
   }
   renderQueue();
+}
+
+// Com a caixa "nomear arquivos como Autor - Título" marcada, troca o nome de saída
+// (mantém a terminação: .kepub.epub, .epub…). Sem título ou autor, deixa como está.
+function applyAuthorTitleName(item, meta) {
+  const box = document.getElementById("rename-author-title");
+  if (!box || !box.checked || !meta || !meta.title || !meta.author) return;
+  const name = window.BookMeta.authorTitleName(meta.author, meta.title);
+  const suffix = (/(\.kepub\.epub|\.[a-z0-9]+)$/i.exec(item.outName) || [""])[1];
+  if (name) item.outName = name + suffix;
 }
 
 // Ajustes que não mudam o texto do livro: tira parágrafos vazios que dobram o
